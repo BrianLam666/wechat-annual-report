@@ -105,6 +105,6 @@ python "{SKILL_DIR}/scripts/render_report.py" --digest "{WORKDIR}/digest.json" -
 | 本人全年消息数偏少（<500 条） | 告知数据量不足以支撑长篇年报，自动缩成 3 章轻量版短诗，不硬凑 |
 | 模型上下文吃紧（会话多、原话多） | 严格用 `query_cache.py --limit` 与 `--stride` 分批少量取样，不把 `cache/` 原始大 JSON 直接读进上下文 |
 
-## 分享给朋友
+## 分享
 
-朋友拿到本技能压缩包（`wechat-annual-report.zip`）后，解压到用户级技能目录 `~/.workbuddy/skills/`（Windows 即 `C:\Users\<用户名>\.workbuddy\skills\`），重启或新开 WorkBuddy 会话后说一句「生成我的 2026 微信年度报告」即可触发。
+被分享者拿到本技能压缩包（`wechat-annual-report.zip`）后，解压到用户级技能目录 `~/.workbuddy/skills/`（Windows 即 `C:\Users\<用户名>\.workbuddy\skills\`），重启或新开 WorkBuddy 会话后说一句「生成我的 2026 微信年度报告」即可触发。
