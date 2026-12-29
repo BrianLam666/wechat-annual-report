@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>__PAGE_TITLE__</title>
+<style>
+  :root {
+    --bg: #efeae1;
+    --paper: #fbf8f3;
+    --ink: #2b2722;
+    --soft-ink: #6e665c;
+    --faint: #9a9083;
+    --accent: #c84c38;
+    --sage: #7a8971;
+    --line: #e5ddd1;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 40px 16px 80px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .book { max-width: 680px; margin: 0 auto; }
+
+  .cover {
+    background: linear-gradient(160deg, #f7f2ea 0%, #efe5d8 100%);
+    border-radius: 24px;
+    padding: 48px 40px 40px;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 18px 50px rgba(60, 45, 30, 0.08);
+    margin-bottom: 28px;
+    border: 1px solid #e8dfd2;
+  }
+  .cover::before {
+    content: "";
+    position: absolute; inset: 14px;
+    border: 1px solid rgba(200, 76, 56, 0.22);
+    border-radius: 18px;
+    pointer-events: none;
+  }
+  .cover-tag {
+    display: inline-block;
+    font-size: 12px; letter-spacing: 4px;
+    color: var(--accent);
+    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    margin-bottom: 18px;
+  }
+  .poem-title {
+    font-size: 38px; font-weight: 700; letter-spacing: 3px;
+    line-height: 1.35; margin-bottom: 10px;
+  }
+  .poem-sub {
+    font-family: "Kaiti SC", "STKaiti", "KaiTi", serif;
+    font-size: 18px; color: var(--soft-ink); margin-bottom: 26px;
+  }
+  .vinyl-wrap { width: 230px; height: 230px; margin: 6px auto 24px; position: relative; }
+  .vinyl {
+    width: 230px; height: 230px; border-radius: 50%;
+    background: repeating-radial-gradient(circle at center, #222 0px, #222 2px, #2b2b2b 3px, #1d1d1d 5px);
+    box-shadow: 0 14px 28px rgba(0,0,0,0.18), inset 0 0 0 1px rgba(255,255,255,0.06);
+    position: relative; margin: 0 auto;
+  }
+  .vinyl-center {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 78px; height: 78px; border-radius: 50%;
+    background: #c84c38; color: #fff8ef;
+    font-size: 15px; font-weight: bold; letter-spacing: 1px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 6px #f7f2ea, 0 0 0 7px rgba(0,0,0,0.15);
+    font-family: "Kaiti SC", "STKaiti", "KaiTi", serif;
+  }
+  .vinyl-caption {
+    position: absolute; left: 50%; bottom: -18px; transform: translateX(-50%);
+    font-family: "Kaiti SC", "STKaiti", "KaiTi", serif;
+    font-size: 13px; color: var(--soft-ink); white-space: nowrap;
+  }
+  .to-line { margin-top: 26px; font-size: 14px; color: var(--soft-ink); letter-spacing: 1px; }
+  .to-name { font-size: 18px; color: var(--ink); font-weight: 600; margin-top: 4px; }
+  .keyword-pill {
+    margin: 24px auto 0; display: inline-flex; gap: 12px; align-items: center;
+    background: rgba(255,255,255,0.7); border: 1px solid var(--line);
+    padding: 9px 18px; border-radius: 999px;
+    font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 13px;
+  }
+  .keyword-pill b { color: var(--accent); font-size: 15px; }
+
+  /* KPI strip: verified numbers rendered by script */
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+    margin-bottom: 22px;
+  }
+  .kpi {
+    background: var(--paper); border: 1px solid #eae2d6; border-radius: 16px;
+    padding: 18px 12px 14px; text-align: center;
+    box-shadow: 0 6px 18px rgba(60,45,30,0.04);
+  }
+  .kpi .v {
+    font-family: "Georgia", "Times New Roman", serif; font-size: 26px;
+    font-weight: 700; color: var(--accent); letter-spacing: 0.5px;
+  }
+  .kpi .u { font-size: 12px; color: var(--soft-ink); margin-top: 2px; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .kpi .l { font-size: 12px; color: var(--ink); margin-top: 6px; font-family: "PingFang SC", "Microsoft YaHei", sans-serif; }
+
+  .card {
+    background: var(--paper);
+    border-radius: 20px;
+    padding: 40px 38px 30px;
+    margin-bottom: 22px;
+    border: 1px solid #eae2d6;
+    box-shadow: 0 8px 24px rgba(60, 45, 30, 0.04);
+  }
+  .ch-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    margin-bottom: 22px; gap: 12px;
+  }
+  .ch-num {
+    font-family: "Georgia", serif; font-size: 13px; letter-spacing: 2px; color: var(--accent);
+  }
+  .ch-title { font-size: 21px; font-weight: 700; margin-top: 6px; }
+  .page { font-size: 12px; color: var(--faint); font-family: "PingFang SC", sans-serif; white-space: nowrap; }
+
+  .verse {
+    font-family: "Kaiti SC", "STKaiti", "KaiTi", "Noto Serif SC", "SimSun", serif;
+    font-size: 19px; line-height: 2.05; color: var(--ink);
+  }
+  .verse p { margin-bottom: 14px; }
+  .verse .quote-line {
+    border-left: 3px solid #d9c7b2;
+    padding-left: 14px;
+    color: #4d463d;
+    margin: 10px 0 14px 0;
+  }
+  .verse .lead {
+    color: var(--ink); font-weight: 700;
+  }
+  .verse .lead span, .hl {
+    color: var(--accent); font-weight: 600;
+    background: linear-gradient(transparent 65%, rgba(200,76,56,0.12) 65%);
+  }
+  .note {
+    margin-top: 26px; padding-top: 16px;
+    border-top: 1px dashed var(--line);
+    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 12.5px; line-height: 1.8; color: var(--soft-ink);
+  }
+  .note b { color: var(--ink); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; margin-bottom: 22px; }
+  .chip {
+    background: #f2ece2; border-radius: 12px; padding: 10px 14px;
+    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .chip .w { font-size: 16px; font-weight: 700; color: var(--ink); }
+  .chip .c { font-size: 11px; color: var(--soft-ink); margin-top: 2px; }
+
+  .wish-card { background: #f4ebe4; border-color: #ead5c8; }
+  .wish-list { list-style: none; margin-top: 8px; }
+  .wish-list li {
+    font-family: "Kaiti SC", "STKaiti", "KaiTi", serif;
+    font-size: 18.5px; line-height: 1.9; margin-bottom: 14px;
+    padding-left: 28px; position: relative;
+  }
+  .wish-list li span.num {
+    position: absolute; left: 0; top: 1px;
+    font-family: "Georgia", serif; font-size: 14px; color: var(--accent); font-weight: bold;
+  }
+
+  .sign { text-align: center; padding: 28px 20px 10px; }
+  .sign-mark { font-size: 24px; font-weight: 700; letter-spacing: 6px; color: var(--ink); }
+  .sign-sub { font-size: 13px; color: var(--soft-ink); margin-top: 8px; letter-spacing: 1px; }
+  .tags { margin-top: 16px; font-family: "PingFang SC", sans-serif; font-size: 13px; color: var(--accent); }
+
+  .method {
+    margin-top: 24px; font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 12px; color: var(--soft-ink); line-height: 1.85;
+    background: rgba(255,255,255,0.55); border-radius: 14px; padding: 18px 20px;
+    border: 1px solid #e2d9cc;
+  }
+  .method summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+  .method p { margin-top: 10px; }
+
+  .print-btn {
+    position: fixed; bottom: 20px; right: 20px;
+    background: var(--accent); color: #fff; border: none; border-radius: 999px;
+    padding: 10px 18px; font-size: 13px; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(200,76,56,0.3);
+    font-family: "PingFang SC", sans-serif;
+  }
+  @media print {
+    body { background: #fff; padding: 0; }
+    .print-btn { display: none; }
+    .card, .cover, .kpi { break-inside: avoid; box-shadow: none; }
+  }
+  @media (max-width: 560px) {
+    .cover { padding: 36px 22px 30px; }
+    .poem-title { font-size: 30px; }
+    .card { padding: 30px 24px 24px; }
+    .verse { font-size: 17.5px; }
+    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+    .kpi .v { font-size: 23px; }
+  }
+</style>
+</head>
+<body>
+<button class="print-btn" onclick="window.print()">保存为 PDF</button>
+<div class="book">
+
+  <section class="cover">
+    <div class="cover-tag">YOUR __YEAR__ WECHAT POEM</div>
+    <h1 class="poem-title">__TITLE__</h1>
+    <div class="poem-sub">__SUBTITLE__</div>
+    <div class="vinyl-wrap">
+      <div class="vinyl"><div class="vinyl-center">__VINYL_LABEL__</div></div>
+      <div class="vinyl-caption">A 面：__SIDE_A__ · B 面：__SIDE_B__</div>
+    </div>
+    <div class="to-line">To:</div>
+    <div class="to-name">__TO_NAME__</div>
+    <div class="keyword-pill">__YEAR__ 年度关键词 <b>「__KEYWORD__」</b> · 称号「__BADGE__」</div>
+  </section>
+
+  __KPI_HTML__
+
+  __CHAPTERS_HTML__
+
+  __EPILOGUE_HTML__
+
+  <div class="sign">
+    <div class="sign-mark">你的 __YEAR__ 微信诗篇</div>
+    <div class="sign-sub">数据来自本机微信缓存 · 全程只读 · 所有故事均真实发生</div>
+    <div class="tags">__HASHTAGS__</div>
+  </div>
+
+  <details class="method">
+    <summary>口径说明与数据来源（点开看实测范围）</summary>
+    __METHOD_HTML__
+  </details>
+</div>
+</body>
+</html>
