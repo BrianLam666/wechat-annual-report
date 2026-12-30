@@ -4,6 +4,9 @@ Features:
 - Resolves {{dotted.stat.path}} tokens inside LLM prose from verified digest.json (raises on missing keys).
 - Produces two editions by default: personal (full labels) and share (anonymized labels + quote headers).
 - Honors per-chapter / per-wish `share_exclude: true` for sensitive topics.
+- Anti-template guard: rejects copy-pasted sample keywords, canned chapter titles, and missing keyword evidence.
+- Two-stage preview gate: `--preview` writes clearly marked draft files; `--confirmed-by-user` (final edition)
+  refuses to run until preview files exist in the same output directory.
 Pure Python standard library.
 """
 import argparse
@@ -17,6 +20,7 @@ from pathlib import Path
 def resolve_path(obj, dotted):
     cur = obj
     for part in dotted.split("."):
+        part = part.strip()
         if isinstance(cur, list):
             try:
                 cur = cur[int(part)]
@@ -41,14 +45,112 @@ def fmt_val(v):
     return str(v)
 
 
-TOKEN_RE = re.compile(r"\{\{\s*([A-Za-z0-9_.]+)\s*\}\}")
+TOKEN_RE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
+
+# Historical sample keywords that caused every user's report to look identical.
+# Allowed only with an explicit, specific allow_keyword_override_reason.
+RESERVED_EXAMPLE_KEYWORDS = {"接话", "在场", "手搓", "缝补"}
+
+# Verbatim canned chapter titles from older INIT_CONTENT skeletons.
+RESERVED_CHAPTER_TITLES = {
+    "序章标题（建议从年初第一句话或跨年时刻切入）",
+    "第1章：最重要的一段关系",
+    "第2章：只属于自己的空间（文件传输助手/单人存档群）",
+    "第3章：AI/工具/草稿纸，或深夜作息",
+    "第4章：学业、工作与具体的人（协作与互助）",
+    "第5章：语言指纹",
+}
+
+# Generic placeholder fragments that must never survive into rendered content.
+PLACEHOLDER_MARKERS = (
+    "（2字年度关键词", "（诗集标题", "（一句话副标题", "（在此写", "（从 query_cache.py",
+    "（本章收束金句", "（结合此人真实细节", "（祝福1", "数据注脚：...",
+)
+
+PREVIEW_BANNER_HTML = (
+    '<div style="position:sticky;top:0;z-index:999;background:#c84c38;color:#fff;'
+    'font-family:PingFang SC,Microsoft YaHei,sans-serif;font-size:13px;line-height:1.6;'
+    'padding:10px 16px;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,0.12);">'
+    '预览草稿 · 尚未确认 ｜ 关键词、标题、章节、祝福均可修改；请向助手确认后再生成正式版'
+    '</div>'
+)
+PREVIEW_NOTICE_TXT = "【预览草稿 · 尚未确认】关键词、标题、章节、祝福均可修改；确认后再生成正式版。\n\n"
+
+
+def validate_content(content):
+    """Anti-template validation. Raises ValueError with actionable Chinese messages."""
+    errs = []
+    kw = str(content.get("keyword") or "").strip()
+    title = str(content.get("title") or "").strip()
+
+    if not kw or len(kw) > 8 or any(m in kw for m in PLACEHOLDER_MARKERS):
+        errs.append("keyword 必填，且为 1–8 字的精炼动作/名词短语（不能是未填写的模板提示）。")
+    if not title or any(m in title for m in PLACEHOLDER_MARKERS):
+        errs.append("title 必填，需根据本人素材自拟诗集标题（不能用模板占位文字）。")
+
+    override = str(content.get("allow_keyword_override_reason") or "").strip()
+    kw_hit_reserved = kw in RESERVED_EXAMPLE_KEYWORDS
+    title_hit_reserved = title in {f"{w}的人" for w in RESERVED_EXAMPLE_KEYWORDS}
+    if (kw_hit_reserved or title_hit_reserved) and len(override) < 12:
+        errs.append(
+            f"关键词或标题撞上了历史示例（keyword={kw!r}, title={title!r}），极易导致每个人的报告千篇一律。"
+            "请回到 digest.json 与 query_cache.py 重新找一个只属于此人的关键词；"
+            "若本人数据确实强烈支撑该词，必须在 content.json 顶层填写 allow_keyword_override_reason"
+            "（不少于 12 个字的具体数据理由，不能只写『很符合』）后重试。"
+        )
+
+    ev = content.get("keyword_evidence")
+    if not isinstance(ev, list) or len(ev) < 3 or any(not str(x or "").strip() or len(str(x).strip()) < 4 for x in ev):
+        errs.append(
+            "keyword_evidence 必填且至少 3 条非空证据（字符串列表），"
+            "每条写清来自 digest.json 的具体字段数值或 query_cache.py 查到的真实原话，证明关键词不是套模板来的。"
+        )
+
+    chs = content.get("chapters")
+    if not isinstance(chs, list) or not chs:
+        errs.append("chapters 至少要有 1 个章节（按此人数据亮点自由定数量与结构）。")
+    else:
+        for i, ch in enumerate(chs):
+            if not isinstance(ch, dict):
+                errs.append(f"第 {i + 1} 个章节必须是对象。")
+                continue
+            ctitle = str(ch.get("title") or "").strip()
+            if not ctitle or ctitle in RESERVED_CHAPTER_TITLES or any(m in ctitle for m in PLACEHOLDER_MARKERS):
+                errs.append(
+                    f"第 {i + 1} 个章节 title={ctitle!r} 为空、是模板固定标题或含占位提示，"
+                    "请根据本章具体素材自拟标题。"
+                )
+            if not norm_verses(ch):
+                errs.append(f"章节「{ctitle or i + 1}」的 verses/blocks 为空，不能留空章。")
+
+    ws = content.get("wishes")
+    if not isinstance(ws, list) or not ws:
+        errs.append("wishes 至少要保留 1 条定制祝福（条数不设上限，但每条都要有真实细节）。")
+    else:
+        for i, w in enumerate(ws):
+            wt = w.get("text") if isinstance(w, dict) else w
+            if not str(wt or "").strip() or any(m in str(wt) for m in PLACEHOLDER_MARKERS):
+                errs.append(f"第 {i + 1} 条祝福为空或仍是占位模板，请替换为绑定此人细节的真实祝福。")
+
+    # Scan prose for leftover template markers
+    for ch in (chs or []):
+        if isinstance(ch, dict):
+            for _, t in norm_verses(ch):
+                if any(m in t for m in PLACEHOLDER_MARKERS):
+                    errs.append(f"章节「{ch.get('title', '')}」正文仍含模板占位提示，请替换。")
+    if any(m in str(content.get("epilogue_intro") or "") for m in PLACEHOLDER_MARKERS):
+        errs.append("epilogue_intro 仍含模板占位提示，请替换。")
+
+    if errs:
+        raise ValueError("反模板与完整性校验未通过：\n- " + "\n- ".join(errs))
 
 
 def substitute_tokens(text, digest, missing):
     def repl(m):
-        v, ok = resolve_path(digest, m.group(1))
+        key = m.group(1).strip()
+        v, ok = resolve_path(digest, key)
         if not ok:
-            missing.add(m.group(1))
+            missing.add(key)
             return m.group(0)
         return fmt_val(v)
     return TOKEN_RE.sub(repl, text)
@@ -321,7 +423,7 @@ def method_html(digest, content, share, skipped_titles, prep):
     return "".join(f"<p>{p}</p>" for p in parts)
 
 
-def render_one(digest, content, template, out_dir, share=False):
+def render_one(digest, content, template, out_dir, share=False, preview=False):
     out_dir.mkdir(parents=True, exist_ok=True)
     aliases = digest.get("_privacy_aliases", {})
     extra_aliases = content.get("extra_aliases", {})
@@ -414,37 +516,52 @@ def render_one(digest, content, template, out_dir, share=False):
         if leftover:
             raise ValueError(f"Template placeholders left unreplaced: {leftover}")
 
-    base = f"{digest['meta']['year']}微信年度报告_{'脱敏分享版' if share else '本人收藏版'}"
+    base = (f"{digest['meta']['year']}微信年度报告_"
+            f"{'预览稿_' if preview else ''}{'脱敏分享版' if share else '本人收藏版'}")
     html_path = out_dir / f"{base}.html"
     txt_path = out_dir / f"{base}.txt"
+    txt_body = render_txt(digest, content, share=share, aliases=aliases,
+                          extra_aliases=extra_aliases, self_names=self_names,
+                          skipped_titles=skipped_titles)
+    if preview:
+        if "<body>" in h:
+            h = h.replace("<body>", "<body>\n" + PREVIEW_BANNER_HTML, 1)
+        else:
+            h = PREVIEW_BANNER_HTML + h
+        txt_body = PREVIEW_NOTICE_TXT + txt_body
     html_path.write_text(h, encoding="utf-8")
-    txt_path.write_text(render_txt(digest, content, share=share, aliases=aliases,
-                                   extra_aliases=extra_aliases, self_names=self_names,
-                                   skipped_titles=skipped_titles), encoding="utf-8")
+    txt_path.write_text(txt_body, encoding="utf-8")
     return str(html_path), str(txt_path)
 
 
 INIT_CONTENT = {
-    "_guide": "填写说明：1) 所有 {{overall.my_total_msgs}} 这类 {{路径}} 占位符会从 digest.json 自动替换为精确数字；2) verses 中普通字符串为诗段（用 <br> 换行），{'quote': '...'} 为原话引用块（必须来自 query_cache.py 查到的真实原话），{'lead': '...'} 为加粗高亮句；3) 涉及健康、性取向、收入、家庭隐私或他人敏感私事的章节加 'share_exclude': true，分享版会自动省略；4) 文中出现的非会话名昵称（如 TA 的专属昵称）写进 extra_aliases 映射，例如 {'阿柚': '柚子茶'}，分享版会一并替换。",
-    "keyword": "（2字年度关键词，如：接话）",
-    "vinyl_label": "（唱片中心2-3字）",
-    "title": "（诗集标题，如：接话的人）",
-    "subtitle": "（一句话副标题）",
-    "side_a": "A面短语",
-    "side_b": "B面短语",
-    "badge": "年度称号",
-    "to_name": "（本人昵称）",
+    "_guide": (
+        "填写铁律：1) 先读 digest.json 找此人独有的数据亮点，再定关键词、章节与祝福，严禁照搬任何示例；"
+        "2) keyword_evidence 必填：至少 3 条具体证据（digest.json 字段数值或 query_cache.py 查到的原话）；"
+        "3) keyword 为 1–8 字动作/名词短语；历史示例词（接话/在场/手搓/缝补）默认被脚本拒绝，除非填写 allow_keyword_override_reason（≥12字专属数据理由）；"
+        "4) chapters 数量与标题完全自由，每章 title 必须根据本章素材自拟，verses 不能为空；verses 中普通字符串用 <br> 换行，"
+        "{'quote': '...'} 为本人原话逐字引用，{'lead': '...'} 为加粗高亮句；精确数字写 {{overall.my_total_msgs}} 这类路径由脚本替换（写错报错）；"
+        "5) wishes 条数不设上限（1 条到十几条均可），每条绑定只属于此人的细节，宁缺毋滥；预览阶段可先在对话里给候选祝福池供用户挑选；"
+        "6) 涉及健康、用药、性取向、收入、家庭隐私或他人敏感私事的章节/祝福加 'share_exclude': true；非会话名的昵称写 extra_aliases 映射；"
+        "7) 必须先运行 --preview 给用户看预览稿，用户明确确认后才能加 --confirmed-by-user 生成正式版。"
+    ),
+    "keyword": "",
+    "keyword_evidence": ["", "", ""],
+    "allow_keyword_override_reason": "",
+    "vinyl_label": "",
+    "title": "",
+    "subtitle": "",
+    "side_a": "",
+    "side_b": "",
+    "badge": "",
+    "to_name": "",
+    "share_to_name": "亲爱的你",
     "chapters": [
-        {"title": "序章标题（建议从年初第一句话或跨年时刻切入）", "verses": [], "note": "数据注脚：...", "share_exclude": False},
-        {"title": "第1章：最重要的一段关系", "verses": [], "note": "数据注脚：...", "share_exclude": False},
-        {"title": "第2章：只属于自己的空间（文件传输助手/单人存档群）", "verses": [], "note": "数据注脚：...", "share_exclude": False},
-        {"title": "第3章：AI/工具/草稿纸，或深夜作息", "verses": [], "note": "数据注脚：...", "share_exclude": False},
-        {"title": "第4章：学业、工作与具体的人（协作与互助）", "verses": [], "note": "数据注脚：...", "share_exclude": False},
-        {"title": "第5章：语言指纹", "auto_chips": True, "verses": [], "note": "数据注脚：...", "share_exclude": False}
+        {"title": "", "verses": [], "note": "", "share_exclude": False}
     ],
-    "epilogue_title": "新的一年——",
-    "epilogue_intro": "（一首短引入诗，可用 {{路径}} 引用数字）",
-    "wishes": ["（祝福1：结合此人真实细节，不要通用套话）", "（祝福2）", "（祝福3）", "（祝福4）", "（祝福5）"],
+    "epilogue_title": "",
+    "epilogue_intro": "",
+    "wishes": [],
     "extra_aliases": {},
     "extra_caveats": []
 }
@@ -458,6 +575,10 @@ def main():
     ap.add_argument("--out-dir", help="Output directory")
     ap.add_argument("--init-content", help="Write a starter content.json template to this path and exit")
     ap.add_argument("--mode", choices=["both", "full", "share"], default="both")
+    ap.add_argument("--preview", action="store_true",
+                    help="Generate draft files marked as 预览稿 (with banner). Show to user and wait for confirmation.")
+    ap.add_argument("--confirmed-by-user", action="store_true",
+                    help="Generate final edition ONLY after the user has reviewed preview files and explicitly confirmed.")
     ap.add_argument("--no-verify-quotes", action="store_true", help="Skip verbatim quote verification against cache/")
     args = ap.parse_args()
 
@@ -469,10 +590,30 @@ def main():
     if not (args.digest and args.content and args.out_dir):
         ap.error("--digest, --content and --out-dir are required (unless --init-content)")
 
+    if args.preview and args.confirmed_by_user:
+        ap.error("--preview 与 --confirmed-by-user 不能同时使用：请先 --preview 给用户看，确认后再 --confirmed-by-user。")
+    if not (args.preview or args.confirmed_by_user):
+        ap.error("必须显式指定阶段：先加 --preview 生成预览稿给用户确认；用户确认后加 --confirmed-by-user 生成正式版。不允许跳过预览。")
+
+    out_dir = Path(args.out_dir)
+    if args.confirmed_by_user and not list(out_dir.glob("*微信年度报告_预览稿_*.html")):
+        ap.error(
+            f"在 {out_dir} 下没有找到任何预览稿（*微信年度报告_预览稿_*.html），拒绝直接生成正式版。"
+            "请先用 --preview 生成预览稿并给用户确认，再用 --confirmed-by-user。"
+        )
+
     tpl_path = Path(args.template) if args.template else Path(__file__).resolve().parent.parent / "assets" / "report_template.html"
     digest = json.loads(Path(args.digest).read_text(encoding="utf-8"))
     content = json.loads(Path(args.content).read_text(encoding="utf-8"))
     template = tpl_path.read_text(encoding="utf-8")
+
+    try:
+        validate_content(content)
+    except ValueError as e:
+        print(f"CONTENT VALIDATION ERROR (exit 6):\n{e}", file=sys.stderr)
+        sys.exit(6)
+    print(f"anti-template & completeness check OK: keyword={content['keyword']!r}, "
+          f"chapters={len(content.get('chapters', []))}, wishes={len(content.get('wishes', []))}")
 
     cache_dir = Path(args.digest).resolve().parent / "cache"
     if not args.no_verify_quotes and cache_dir.is_dir():
@@ -488,15 +629,23 @@ def main():
     outputs = {}
     try:
         if args.mode in ("both", "full"):
-            h, t = render_one(digest, content, template, Path(args.out_dir), share=False)
+            h, t = render_one(digest, content, template, out_dir, share=False, preview=args.preview)
             outputs["full_html"], outputs["full_txt"] = h, t
         if args.mode in ("both", "share"):
-            h, t = render_one(digest, content, template, Path(args.out_dir), share=True)
+            h, t = render_one(digest, content, template, out_dir, share=True, preview=args.preview)
             outputs["share_html"], outputs["share_txt"] = h, t
     except ValueError as e:
         print(f"RENDER ERROR: {e}", file=sys.stderr)
         sys.exit(4)
 
+    if args.preview:
+        outputs["status"] = "preview_pending_confirmation"
+        outputs["next_step"] = (
+            "把预览稿和候选关键词交给用户查看并停下等待。用户明确确认/选定后，"
+            "将选定的关键词、章节和祝福写回 content.json，再加 --confirmed-by-user 重新运行生成正式版（届时自动去掉预览标记）。"
+        )
+    else:
+        outputs["status"] = "final_confirmed"
     print(json.dumps(outputs, ensure_ascii=False, indent=2))
 
 
