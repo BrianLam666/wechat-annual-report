@@ -27,7 +27,7 @@
 
 打开你的 WorkBuddy，新建一个会话，直接发送这句话：
 
-> 帮我从 GitHub 仓库 https://github.com/BrianLam666/wechat-annual-report 下载并安装 `wechat-annual-report` 技能到用户级技能目录（`~/.workbuddy/skills/wechat-annual-report`，确保解压或克隆后 `SKILL.md` 直接位于该目录下，不要多套一层文件夹），装好后告诉我怎么用。
+> 帮我从 GitHub 仓库 https://github.com/BrianLam666/wechat-annual-report 下载并安装 `wechat-annual-report` 技能到用户级技能目录（`~/.workbuddy/skills/wechat-annual-report`，确保解压或克隆后 `SKILL.md` 直接位于该目录下，不要多套一层文件夹）（其他agent：把目录改成平时你放skill的地方），装好后告诉我怎么用。
 
 ### 方式 2：手动下载 zip（无需 git）
 
